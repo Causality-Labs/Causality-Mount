@@ -17,7 +17,7 @@
 
 
 #define PANTILT_MOUNT "pantilt-mount"
-#define PANTILT_BUF_SIZE 256
+#define PANTILT_FIFO_RECORDS 64
 
 struct pantilt_dev {
 	struct rpmsg_device *rpdev;
@@ -27,10 +27,8 @@ struct pantilt_dev {
 	struct pantilt_state state;
 	bool have_state;
 	u16 sequence;
-	bool enabled;
 	wait_queue_head_t readq;
-	wait_queue_head_t writeq;
-	DECLARE_KFIFO(fifo, char, PANTILT_BUF_SIZE);
+	DECLARE_KFIFO(fifo, pt_tel_t, PANTILT_FIFO_RECORDS);
 };
 
 static dev_t pantilt_devt;
@@ -40,9 +38,17 @@ static struct class *pantilt_class;
 static int pantilt_open(struct inode *inode, struct file *filp)
 {
 	struct pantilt_dev *dev = container_of(inode->i_cdev, struct pantilt_dev, cdev);
+	unsigned long flags;
 
 	filp->private_data = dev;
+
+	/* Start with fresh telemetry, not records from before we opened. */
+	spin_lock_irqsave(&dev->state_lock, flags);
+	kfifo_reset(&dev->fifo);
+	spin_unlock_irqrestore(&dev->state_lock, flags);
+
 	pr_info(PANTILT_MOUNT ": open\n");
+
 	return 0;
 }
 
@@ -161,100 +167,45 @@ static long pantilt_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned
 static ssize_t pantilt_read(struct file *filp, char __user *buf, size_t count, loff_t *ppos)
 {
 	struct pantilt_dev *dev = filp->private_data;
-	unsigned int bytes_read = 0;
-	int ret;
+	pt_tel_t tel;
+	unsigned long flags;
+	int got_data;
 
-	if (mutex_lock_interruptible(&dev->lock))
-		return -ERESTARTSYS;
+	if (count < sizeof(tel))
+		return -EINVAL;
 
-	// Only enter this while loop, if there is no data in the fifo
-	while (kfifo_is_empty(&dev->fifo)) {
-		/* Release the lock so a writer can get in and add data. */
-		mutex_unlock(&dev->lock);
+	for (;;) {
+		spin_lock_irqsave(&dev->state_lock, flags);
+		got_data = kfifo_get(&dev->fifo, &tel);
+		spin_unlock_irqrestore(&dev->state_lock, flags);
 
-		/* Caller asked not to wait: tell them to try again later. */
+		if (got_data)
+			break;
+
 		if (filp->f_flags & O_NONBLOCK)
 			return -EAGAIN;
 
-		/* Sleep until a writer adds data. Ctrl+C wakes us and aborts. */
+		/* Sleep until the callback adds a record. Ctrl+C aborts. */
 		if (wait_event_interruptible(dev->readq, !kfifo_is_empty(&dev->fifo)))
 			return -ERESTARTSYS;
-
-		/* Woken up: take the lock again, then loop to re-check the fifo. */
-		if (mutex_lock_interruptible(&dev->lock))
-			return -ERESTARTSYS;
 	}
 
-	ret = kfifo_to_user(&dev->fifo, buf, count, &bytes_read);
-
-	mutex_unlock(&dev->lock);
-
-	if (ret)
+	if (copy_to_user(buf, &tel, sizeof(tel)))
 		return -EFAULT;
 
-	wake_up_interruptible(&dev->writeq);
-
-	pr_info(PANTILT_MOUNT ": read %u bytes\n", bytes_read);
-	return bytes_read;
-}
-
-static ssize_t pantilt_write(struct file *filp, const char __user *buf, size_t count, loff_t *ppos)
-{
-	struct pantilt_dev *dev = filp->private_data;
-	unsigned int bytes_written = 0;
-	int ret;
-
-	if (mutex_lock_interruptible(&dev->lock))
-		return -ERESTARTSYS;
-
-	while (kfifo_is_full(&dev->fifo)) {
-		/* Release the lock so a reader can get in and make space. */
-		mutex_unlock(&dev->lock);
-
-		/* Caller asked not to wait: tell them to try again later. */
-		if (filp->f_flags & O_NONBLOCK)
-			return -EAGAIN;
-
-		/* Sleep until a reader makes space. Ctrl+C wakes us and aborts. */
-		if (wait_event_interruptible(dev->writeq, !kfifo_is_full(&dev->fifo)))
-			return -ERESTARTSYS;
-
-		/* Woken up: take the lock again, then loop to re-check the fifo. */
-		if (mutex_lock_interruptible(&dev->lock))
-			return -ERESTARTSYS;
-	}
-
-	ret = kfifo_from_user(&dev->fifo, buf, count, &bytes_written);
-
-	mutex_unlock(&dev->lock);
-
-	if (ret)
-		return -EFAULT;
-
-	wake_up_interruptible(&dev->readq);
-
-	pr_info(PANTILT_MOUNT ": wrote %u bytes\n", bytes_written);
-	return bytes_written;
+	return sizeof(tel);
 }
 
 static __poll_t pantilt_poll(struct file *filp, struct poll_table_struct *wait)
 {
 	struct pantilt_dev *dev = filp->private_data;
-	__poll_t mask = 0;
 
-	// Notify poll when data arrives
 	poll_wait(filp, &dev->readq, wait);
 
-	// Notify poll when space frees up
-	poll_wait(filp, &dev->writeq, wait);
-
 	if (!kfifo_is_empty(&dev->fifo))
-		mask |= EPOLLIN | EPOLLRDNORM;
+		return EPOLLIN | EPOLLRDNORM;
 
-	if (!kfifo_is_full(&dev->fifo))
-		mask |= EPOLLOUT | EPOLLWRNORM;
-
-	return mask;
+	return 0;
 }
 
 static int pantilt_rpmsg_cb(struct rpmsg_device *rpdev, void *data, int len,
@@ -276,13 +227,23 @@ static int pantilt_rpmsg_cb(struct rpmsg_device *rpdev, void *data, int len,
 	}
 
 	spin_lock_irqsave(&dev->state_lock, flags);
+
 	dev->state.pan_cdeg = tel->pan_cdeg;
 	dev->state.tilt_cdeg = tel->tilt_cdeg;
 	dev->state.timestamp_ms = tel->timestamp_ms;
 	dev->state.status = tel->status;
 	dev->state.sequence = tel->header.sequence;
 	dev->have_state = true;
+
+	/* Full: drop the oldest record to make room for this one. */
+	if (kfifo_is_full(&dev->fifo))
+		kfifo_skip(&dev->fifo);
+
+	kfifo_put(&dev->fifo, *tel);
+
 	spin_unlock_irqrestore(&dev->state_lock, flags);
+
+	wake_up_interruptible(&dev->readq);
 
 	return 0;
 }
@@ -295,7 +256,6 @@ static const struct file_operations pantilt_fops = {
 	.compat_ioctl = compat_ptr_ioctl,
 	.read = pantilt_read,
 	.poll = pantilt_poll,
-	.write = pantilt_write,
 };
 
 static int pantilt_rpmsg_probe(struct rpmsg_device *rpdev)
@@ -319,7 +279,6 @@ static int pantilt_rpmsg_probe(struct rpmsg_device *rpdev)
 	mutex_init(&pt_dev->lock);
 	spin_lock_init(&pt_dev->state_lock);
 	init_waitqueue_head(&pt_dev->readq);
-	init_waitqueue_head(&pt_dev->writeq);
 	INIT_KFIFO(pt_dev->fifo);
 
 	dev_set_drvdata(&rpdev->dev, pt_dev);

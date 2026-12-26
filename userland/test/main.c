@@ -29,6 +29,24 @@ static void print_state(int fd)
 	}
 }
 
+static void watch(int fd, int records)
+{
+	pt_tel_t tel;
+	int i;
+
+	for (i = 0; i < records; i++)
+	{
+		if (read(fd, &tel, sizeof(tel)) != sizeof(tel))
+		{
+			perror("read");
+			return;
+		}
+
+		printf("seq = %u, pan = %d, tilt = %d\n",
+		       tel.header.sequence, tel.pan_cdeg, tel.tilt_cdeg);
+	}
+}
+
 int main(void)
 {
 	struct pantilt_pos pos = { .pan_cdeg = 10000, .tilt_cdeg = 16000 };
@@ -43,7 +61,8 @@ int main(void)
 
 	if (ioctl(fd, PANTILT_ENABLE) < 0)
 		perror("PANTILT_ENABLE");
-	sleep(2);
+
+	watch(fd, 100);
 	print_state(fd);
 
 	if (ioctl(fd, PANTILT_SET_SPEED, &speed) < 0)
@@ -51,12 +70,14 @@ int main(void)
 
 	if (ioctl(fd, PANTILT_SET_POS, &pos) < 0)
 		perror("PANTILT_SET_POS");
-	sleep(2);
+
+	watch(fd, 100);
 	print_state(fd);
 
 	if (ioctl(fd, PANTILT_HOME) < 0)
 		perror("PANTILT_HOME");
-	sleep(2);
+
+	watch(fd, 100);
 	print_state(fd);
 
 	if (ioctl(fd, PANTILT_DISABLE) < 0)
