@@ -47,15 +47,15 @@ Userspace: `libpantilt`.
 
 ## Phase 5 – Putting it on the rpmsg bus (FRDM-i.MX8MP + M7)
 
-- [ ] **14. Give the M7 channel its own name.** In the firmware, change `rpmsg_ns_announce(..., "rpmsg-raw", ...)` to `"smartsight-pantilt"` so the generic `rpmsg_char` driver no longer grabs it. Add the missing `break` after the `SS_OP_PROBE` case. Start the M7 through remoteproc.
+- [x] **14. Give the M7 channel its own name.** In the firmware, change `rpmsg_ns_announce(..., "rpmsg-raw", ...)` to `"smartsight-pantilt"` so the generic `rpmsg_char` driver no longer grabs it. Add the missing `break` after the `SS_OP_PROBE` case. Start the M7 through remoteproc.
   - *Done when:* `/sys/bus/rpmsg/devices/` shows a `smartsight-pantilt` channel and `/dev/rpmsg0` no longer appears.
-- [ ] **15. Register an rpmsg driver.** Add a `struct rpmsg_device_id` table with `"smartsight-pantilt"`, `MODULE_DEVICE_TABLE(rpmsg, ...)`, and a `struct rpmsg_driver` with probe, remove and callback. Register it in `__init` after `alloc_chrdev_region` and `class_create` (with its own unwind label), and unregister it in `__exit`. The callback calls `print_hex_dump` on whatever arrives.
+- [x] **15. Register an rpmsg driver.** Add a `struct rpmsg_device_id` table with `"smartsight-pantilt"`, `MODULE_DEVICE_TABLE(rpmsg, ...)`, and a `struct rpmsg_driver` with probe, remove and callback. Register it in `__init` after `alloc_chrdev_region` and `class_create` (with its own unwind label), and unregister it in `__exit`. The callback calls `print_hex_dump` on whatever arrives.
   - *Done when:* starting the M7 runs probe, and stopping it runs remove.
-- [ ] **16. Shared protocol header.** Turn `smartsight_message.h` into a uapi header using `__u8`, `__u16` and `__s32`. Keep the size checks (`static_assert(sizeof(struct ss_cmd) == 12)`, `== 20` for telemetry). The firmware, driver and library all use this one header.
+- [x] **16. Shared protocol header.** Turn `smartsight_message.h` into a uapi header using `__u8`, `__u16` and `__s32`. Keep the size checks (`static_assert(sizeof(struct ss_cmd) == 12)`, `== 20` for telemetry). The firmware, driver and library all use this one header.
   - *Done when:* all three compile against the same header and the size checks pass.
-- [ ] **17. Probe sends PROBE.** The M7 only starts sending telemetry after Linux sends it something. In probe, send one 12-byte `SS_OP_PROBE` command with `rpmsg_send(rpdev->ept, ...)`.
+- [x] **17. Probe sends PROBE.** The M7 only starts sending telemetry after Linux sends it something. In probe, send one 12-byte `SS_OP_PROBE` command with `rpmsg_send(rpdev->ept, ...)`.
   - *Done when:* after starting the M7, 20-byte telemetry hex dumps scroll through `dmesg` at 50 Hz.
-- [ ] **18. Move the device into probe.** Number region and class stay in `__init`. Allocating `struct pantilt_dev`, `cdev_add` and `device_create` (parent `&rpdev->dev`, name `"pantilt-mount%d"`) move into probe, and teardown into remove. Store the struct with `dev_set_drvdata` and take minors from an `IDA`.
+- [x] **18. Move the device into probe.** Number region and class stay in `__init`. Allocating `struct pantilt_dev`, `cdev_add` and `device_create` (parent `&rpdev->dev`, name `"pantilt-mount%d"`) move into probe, and teardown into remove. Store the struct with `dev_set_drvdata` and take minors from an `IDA`.
   - *Done when:* `/dev/pantilt-mount0` appears when the M7 starts and disappears when it stops.
 - [ ] **19. write() sends commands.** Accept exactly 12 bytes (`-EINVAL` otherwise). Check the version, the opcode (`MOVE`, `CTRL` or `PROBE`) and the `CTRL` range, fill in the sequence number, then `rpmsg_send()` (or `rpmsg_trysend()` for `O_NONBLOCK`). Delete `writeq`.
   - *Done when:* writing `ENABLE` then `MOVE` from a test program moves the mount, and a malformed command gets `-EINVAL`.

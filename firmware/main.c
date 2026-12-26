@@ -91,7 +91,7 @@ void message_task(void *param)
      * before the nameservice_isr_cb is registered on the master side.
      */
     vTaskDelay(pdMS_TO_TICKS(1000));
-    (void)rpmsg_ns_announce(pantilt_rpmsg, pantilt_ept, "rpmsg-raw", RL_NS_CREATE);
+    (void)rpmsg_ns_announce(pantilt_rpmsg, pantilt_ept, "pantilt-mount", RL_NS_CREATE);
 
     PRINTF("\r\nNameservice sent, ready for incoming messages...\r\n");
 

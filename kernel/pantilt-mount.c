@@ -9,12 +9,17 @@
 #include <linux/kfifo.h>
 #include <linux/mutex.h>
 #include <linux/wait.h>
+#include <linux/rpmsg.h>
+#include <linux/slab.h>
 #include "pantilt-mount-ioctl.h"
+#include "pantilt_message.h"
+
 
 #define PANTILT_MOUNT "pantilt-mount"
 #define PANTILT_BUF_SIZE 256
 
 struct pantilt_dev {
+	struct rpmsg_device *rpdev;
 	struct cdev cdev;
 	struct mutex lock;
 	struct pantilt_pos pos;
@@ -27,7 +32,6 @@ struct pantilt_dev {
 
 static dev_t pantilt_devt;
 static struct class *pantilt_class;
-static struct pantilt_dev pantilt; 
 
 
 static int pantilt_open(struct inode *inode, struct file *filp)
@@ -216,6 +220,15 @@ static __poll_t pantilt_poll(struct file *filp, struct poll_table_struct *wait)
 	return mask;
 }
 
+static int pantilt_rpmsg_cb(struct rpmsg_device *rpdev, void *data, int len,
+			    void *priv, u32 src)
+{
+	dev_info(&rpdev->dev, "rx %d bytes from 0x%x\n", len, src);
+	print_hex_dump(KERN_INFO, "rx: ", DUMP_PREFIX_OFFSET, 16, 1, data, len, false);
+	return 0;
+}
+
+
 static const struct file_operations pantilt_fops = {
 	.owner = THIS_MODULE,
 	.open = pantilt_open,
@@ -227,10 +240,96 @@ static const struct file_operations pantilt_fops = {
 	.write = pantilt_write,
 };
 
+static int pantilt_rpmsg_probe(struct rpmsg_device *rpdev)
+{
+	pt_cmd_t probe_cmd = {
+		.header = {
+			.version = PT_PROTOCOL_VERSION,
+			.opcode = PT_OP_PROBE,
+		},
+	};
+	struct pantilt_dev *pt_dev;
+	struct device *node;
+	int ret;
+
+	pt_dev = kzalloc(sizeof(struct pantilt_dev), GFP_KERNEL);
+	if (!pt_dev)
+		return -ENOMEM;
+
+	pt_dev->rpdev = rpdev;
+
+	mutex_init(&pt_dev->lock);
+	init_waitqueue_head(&pt_dev->readq);
+	init_waitqueue_head(&pt_dev->writeq);
+	INIT_KFIFO(pt_dev->fifo);
+
+	dev_set_drvdata(&rpdev->dev, pt_dev);
+
+	cdev_init(&pt_dev->cdev, &pantilt_fops);
+	pt_dev->cdev.owner = THIS_MODULE;
+
+	ret = cdev_add(&pt_dev->cdev, pantilt_devt, 1);
+	if (ret) {
+		dev_err(&rpdev->dev, "cdev_add failed: %d\n", ret);
+		goto err_free;
+	}
+
+	node = device_create(pantilt_class, &rpdev->dev, pantilt_devt, pt_dev, PANTILT_MOUNT);
+	if (IS_ERR(node)) {
+		ret = PTR_ERR(node);
+		dev_err(&rpdev->dev, "device_create failed: %d\n", ret);
+		goto err_cdev;
+	}
+
+	/* Last: telemetry can arrive as soon as this is sent. */
+	ret = rpmsg_send(rpdev->ept, &probe_cmd, sizeof(probe_cmd));
+	if (ret) {
+		dev_err(&rpdev->dev, "failed to send PROBE: %d\n", ret);
+		goto err_device;
+	}
+
+	dev_info(&rpdev->dev, "channel up: src=0x%x dst=0x%x\n", rpdev->src, rpdev->dst);
+	return 0;
+
+err_device:
+	device_destroy(pantilt_class, pantilt_devt);
+err_cdev:
+	cdev_del(&pt_dev->cdev);
+err_free:
+	dev_set_drvdata(&rpdev->dev, NULL);
+	kfree(pt_dev);
+	return ret;
+}
+
+static void pantilt_rpmsg_remove(struct rpmsg_device *rpdev)
+{
+	struct pantilt_dev *dev = dev_get_drvdata(&rpdev->dev);
+
+	device_destroy(pantilt_class, pantilt_devt);
+	cdev_del(&dev->cdev);
+	dev_set_drvdata(&rpdev->dev, NULL);
+	kfree(dev);
+	dev_info(&rpdev->dev, "channel down\n");
+}
+
+static const struct rpmsg_device_id pantilt_rpmsg_ids[] = {
+	{ .name = "pantilt-mount" },     /* must match the M7's rpmsg_ns_announce */
+	{ },
+};
+
+MODULE_DEVICE_TABLE(rpmsg, pantilt_rpmsg_ids);
+
+static struct rpmsg_driver pantilt_rpmsg_driver = {
+	.drv.name = KBUILD_MODNAME,
+	.id_table = pantilt_rpmsg_ids,
+	.probe    = pantilt_rpmsg_probe,
+	.remove   = pantilt_rpmsg_remove,
+	.callback = pantilt_rpmsg_cb,
+};
+
 static int __init pantilt_init(void)
 {
 	int ret;
-	struct device *dev;
 
 	ret = alloc_chrdev_region(&pantilt_devt, 0, 1, PANTILT_MOUNT);
 	if (ret < 0) {
@@ -238,42 +337,24 @@ static int __init pantilt_init(void)
 		return ret;
 	}
 
-	mutex_init(&pantilt.lock);
-	init_waitqueue_head(&pantilt.readq);
-	init_waitqueue_head(&pantilt.writeq);
-	INIT_KFIFO(pantilt.fifo);
-
-	cdev_init(&pantilt.cdev, &pantilt_fops);
-
-	ret = cdev_add(&pantilt.cdev, pantilt_devt, 1);
-	if (ret) {
-		pr_err(PANTILT_MOUNT ": cdev_add failed: %d\n", ret);
-		goto err_region;
-	}
-
 	pantilt_class = class_create(PANTILT_MOUNT);
 	if (IS_ERR(pantilt_class)) {
 		ret = PTR_ERR(pantilt_class);
 		pr_err(PANTILT_MOUNT ": class_create failed: %d\n", ret);
-		goto err_cdev;
+		goto err_region;
 	}
 
-	dev = device_create(pantilt_class, NULL, pantilt_devt, NULL, PANTILT_MOUNT);
-	if (IS_ERR(dev)) {
-		ret = PTR_ERR(dev);
-		pr_err(PANTILT_MOUNT ": device_create failed: %d\n", ret);
+	/* Last: probe() can run before this returns. */
+	ret = register_rpmsg_driver(&pantilt_rpmsg_driver);
+	if (ret) {
+		pr_err(PANTILT_MOUNT ": register_rpmsg_driver failed: %d\n", ret);
 		goto err_class;
 	}
-
-	pr_info(PANTILT_MOUNT ": hello world\n");
-	pr_info(PANTILT_MOUNT ": major=%u minor=%u\n", MAJOR(pantilt_devt), MINOR(pantilt_devt));
 
 	return 0;
 
 err_class:
 	class_destroy(pantilt_class);
-err_cdev:
-	cdev_del(&pantilt.cdev);
 err_region:
 	unregister_chrdev_region(pantilt_devt, 1);
 	return ret;
@@ -281,11 +362,9 @@ err_region:
 
 static void __exit pantilt_exit(void)
 {
-	device_destroy(pantilt_class, pantilt_devt);
+	unregister_rpmsg_driver(&pantilt_rpmsg_driver);	/* calls remove() */
 	class_destroy(pantilt_class);
-	cdev_del(&pantilt.cdev);
 	unregister_chrdev_region(pantilt_devt, 1);
-	pr_info(PANTILT_MOUNT ": goodbye world\n");
 }
 
 module_init(pantilt_init);
