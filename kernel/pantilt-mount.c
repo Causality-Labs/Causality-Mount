@@ -11,6 +11,7 @@
 #include <linux/wait.h>
 #include <linux/rpmsg.h>
 #include <linux/slab.h>
+#include <linux/spinlock.h>
 #include "pantilt-mount-ioctl.h"
 #include "pantilt_message.h"
 
@@ -22,8 +23,10 @@ struct pantilt_dev {
 	struct rpmsg_device *rpdev;
 	struct cdev cdev;
 	struct mutex lock;
-	struct pantilt_pos pos;
-	struct pantilt_speed speed;
+	spinlock_t state_lock;
+	struct pantilt_state state;
+	bool have_state;
+	u16 sequence;
 	bool enabled;
 	wait_queue_head_t readq;
 	wait_queue_head_t writeq;
@@ -49,44 +52,63 @@ static int pantilt_release(struct inode *inode, struct file *filp)
 	return 0;
 }
 
+static int pantilt_send(struct pantilt_dev *dev, pt_cmd_t *cmd)
+{
+	cmd->header.version = PT_PROTOCOL_VERSION;
+	cmd->header.sequence = dev->sequence++;
+
+	return rpmsg_send(dev->rpdev->ept, cmd, sizeof(*cmd));
+}
+
+static int pantilt_send_ctrl(struct pantilt_dev *dev, u8 ctrl)
+{
+	pt_cmd_t cmd = {
+		.header.opcode = PT_OP_CTRL,
+		.payload.ctrl.ctrl = ctrl,
+	};
+
+	return pantilt_send(dev, &cmd);
+}
+
 static long pantilt_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	struct pantilt_dev *dev = filp->private_data;
 	void __user *uarg = (void __user *)arg;
 	struct pantilt_pos pos;
 	struct pantilt_speed speed;
+	pt_cmd_t msg = {0};
+	struct pantilt_state state;
+	unsigned long flags;
+	bool have_state;
 	long ret = 0;
 
 	if (mutex_lock_interruptible(&dev->lock))
 		return -ERESTARTSYS;
 
 	switch (cmd) {
-	case PANTILT_SET_POS:
-		if (copy_from_user(&pos, uarg, sizeof(pos)))
-			ret = -EFAULT;
-		else
-			dev->pos = pos;
-		break;
-
-	case PANTILT_GET_STATE:
-		if (copy_to_user(uarg, &dev->pos, sizeof(dev->pos)))
-			ret = -EFAULT;
-		break;
 
 	case PANTILT_ENABLE:
-		dev->enabled = true;
-		pr_info(PANTILT_MOUNT ": enabled\n");
+		ret = pantilt_send_ctrl(dev, PT_CTRL_ENABLE);
 		break;
 
 	case PANTILT_DISABLE:
-		dev->enabled = false;
-		pr_info(PANTILT_MOUNT ": disabled\n");
+		ret = pantilt_send_ctrl(dev, PT_CTRL_DISABLE);
 		break;
 
 	case PANTILT_HOME:
-		dev->pos.pan_cdeg = 0;
-		dev->pos.tilt_cdeg = 0;
-		pr_info(PANTILT_MOUNT ": homed\n");
+		ret = pantilt_send_ctrl(dev, PT_CTRL_HOME);
+		break;
+
+	case PANTILT_SET_POS:
+		if (copy_from_user(&pos, uarg, sizeof(pos))) {
+			ret = -EFAULT;
+			break;
+		}
+
+		msg.header.opcode = PT_OP_MOVE;
+		msg.payload.position.pan_cdeg = pos.pan_cdeg;
+		msg.payload.position.tilt_cdeg = pos.tilt_cdeg;
+		ret = pantilt_send(dev, &msg);
 		break;
 
 	case PANTILT_SET_SPEED:
@@ -108,7 +130,22 @@ static long pantilt_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned
 			break;
 		}
 
-		dev->speed = speed;
+		msg.header.opcode = PT_OP_SPEED;
+		msg.payload.speed.pan_step_cdeg = speed.pan_step_cdeg;
+		msg.payload.speed.tilt_step_cdeg = speed.tilt_step_cdeg;
+		ret = pantilt_send(dev, &msg);
+		break;
+
+	case PANTILT_GET_STATE:
+		spin_lock_irqsave(&dev->state_lock, flags);
+		state = dev->state;
+		have_state = dev->have_state;
+		spin_unlock_irqrestore(&dev->state_lock, flags);
+
+		if (!have_state)
+			ret = -ENODATA;
+		else if (copy_to_user(uarg, &state, sizeof(state)))
+			ret = -EFAULT;
 		break;
 
 	default:
@@ -223,11 +260,32 @@ static __poll_t pantilt_poll(struct file *filp, struct poll_table_struct *wait)
 static int pantilt_rpmsg_cb(struct rpmsg_device *rpdev, void *data, int len,
 			    void *priv, u32 src)
 {
-	dev_info(&rpdev->dev, "rx %d bytes from 0x%x\n", len, src);
-	print_hex_dump(KERN_INFO, "rx: ", DUMP_PREFIX_OFFSET, 16, 1, data, len, false);
+	struct pantilt_dev *dev = dev_get_drvdata(&rpdev->dev);
+	const pt_tel_t *tel = data;
+	unsigned long flags;
+
+	/* Telemetry can arrive before probe() has finished. */
+	if (!dev)
+		return 0;
+
+	if (len != sizeof(*tel) ||
+	    tel->header.version != PT_PROTOCOL_VERSION ||
+	    tel->header.opcode != PT_OP_TELEMETRY) {
+		dev_warn_ratelimited(&rpdev->dev, "ignoring bad message, %d bytes\n", len);
+		return 0;
+	}
+
+	spin_lock_irqsave(&dev->state_lock, flags);
+	dev->state.pan_cdeg = tel->pan_cdeg;
+	dev->state.tilt_cdeg = tel->tilt_cdeg;
+	dev->state.timestamp_ms = tel->timestamp_ms;
+	dev->state.status = tel->status;
+	dev->state.sequence = tel->header.sequence;
+	dev->have_state = true;
+	spin_unlock_irqrestore(&dev->state_lock, flags);
+
 	return 0;
 }
-
 
 static const struct file_operations pantilt_fops = {
 	.owner = THIS_MODULE,
@@ -259,6 +317,7 @@ static int pantilt_rpmsg_probe(struct rpmsg_device *rpdev)
 	pt_dev->rpdev = rpdev;
 
 	mutex_init(&pt_dev->lock);
+	spin_lock_init(&pt_dev->state_lock);
 	init_waitqueue_head(&pt_dev->readq);
 	init_waitqueue_head(&pt_dev->writeq);
 	INIT_KFIFO(pt_dev->fifo);
