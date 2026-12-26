@@ -18,6 +18,7 @@ struct pantilt_dev {
 	struct cdev cdev;
 	struct mutex lock;
 	struct pantilt_pos pos;
+	struct pantilt_speed speed;
 	bool enabled;
 	wait_queue_head_t readq;
 	wait_queue_head_t writeq;
@@ -49,6 +50,7 @@ static long pantilt_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned
 	struct pantilt_dev *dev = filp->private_data;
 	void __user *uarg = (void __user *)arg;
 	struct pantilt_pos pos;
+	struct pantilt_speed speed;
 	long ret = 0;
 
 	if (mutex_lock_interruptible(&dev->lock))
@@ -62,7 +64,7 @@ static long pantilt_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned
 			dev->pos = pos;
 		break;
 
-	case PANTILT_GET_POS:
+	case PANTILT_GET_STATE:
 		if (copy_to_user(uarg, &dev->pos, sizeof(dev->pos)))
 			ret = -EFAULT;
 		break;
@@ -78,9 +80,31 @@ static long pantilt_unlocked_ioctl(struct file *filp, unsigned int cmd, unsigned
 		break;
 
 	case PANTILT_HOME:
-		dev->pos.pan = 0;
-		dev->pos.tilt = 0;
+		dev->pos.pan_cdeg = 0;
+		dev->pos.tilt_cdeg = 0;
 		pr_info(PANTILT_MOUNT ": homed\n");
+		break;
+
+	case PANTILT_SET_SPEED:
+		if (copy_from_user(&speed, uarg, sizeof(speed))) {
+			ret = -EFAULT;
+			break;
+		}
+
+		/* The firmware drops bad speeds silently, so reject them here. */
+		if (speed.pan_step_cdeg < PANTILT_SPEED_MIN_CDEG ||
+		    speed.pan_step_cdeg > PANTILT_SPEED_MAX_CDEG) {
+			ret = -EINVAL;
+			break;
+		}
+
+		if (speed.tilt_step_cdeg < PANTILT_SPEED_MIN_CDEG ||
+		    speed.tilt_step_cdeg > PANTILT_SPEED_MAX_CDEG) {
+			ret = -EINVAL;
+			break;
+		}
+
+		dev->speed = speed;
 		break;
 
 	default:

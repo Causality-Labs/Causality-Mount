@@ -209,73 +209,104 @@ static void test_nonblocking_read(void)
 static void test_ioctl_position(int fd)
 {
 	struct pantilt_pos pos;
+	struct pantilt_state state;
 
-	pos.pan = 90;
-	pos.tilt = 45;
+	pos.pan_cdeg = 90;
+	pos.tilt_cdeg = 45;
 	if (ioctl(fd, PANTILT_SET_POS, &pos) < 0)
 	{
 		perror("PANTILT_SET_POS failed");
 	}
 	else
 	{
-		printf("set position: pan = %d, tilt = %d\n", pos.pan, pos.tilt);
+		printf("set position: pan = %d, tilt = %d\n", pos.pan_cdeg, pos.tilt_cdeg);
 	}
 
-	pos.pan = 0;
-	pos.tilt = 0;
-	if (ioctl(fd, PANTILT_GET_POS, &pos) < 0)
+	if (ioctl(fd, PANTILT_GET_STATE, &state) < 0)
 	{
-		perror("PANTILT_GET_POS failed");
+		perror("PANTILT_GET_STATE failed");
 	}
 	else
 	{
-		printf("got position: pan = %d, tilt = %d\n", pos.pan, pos.tilt);
+		printf("got position: pan = %d, tilt = %d\n", state.pan_cdeg, state.tilt_cdeg);
 	}
+}
+
+// ioctl helpers: one per command, return 0 on success or -1 on error
+static int ioctl_enable(int fd)
+{
+	if (ioctl(fd, PANTILT_ENABLE) < 0)
+	{
+		perror("PANTILT_ENABLE failed");
+		return -1;
+	}
+
+	printf("enabled\n");
+	return 0;
+}
+
+static int ioctl_disable(int fd)
+{
+	if (ioctl(fd, PANTILT_DISABLE) < 0)
+	{
+		perror("PANTILT_DISABLE failed");
+		return -1;
+	}
+
+	printf("disabled\n");
+	return 0;
+}
+
+static int ioctl_home(int fd)
+{
+	if (ioctl(fd, PANTILT_HOME) < 0)
+	{
+		perror("PANTILT_HOME failed");
+		return -1;
+	}
+
+	return 0;
+}
+
+static int ioctl_set_pos(int fd, int32_t pan_cdeg, int32_t tilt_cdeg)
+{
+	struct pantilt_pos pos = { .pan_cdeg = pan_cdeg, .tilt_cdeg = tilt_cdeg };
+
+	if (ioctl(fd, PANTILT_SET_POS, &pos) < 0)
+	{
+		perror("PANTILT_SET_POS failed");
+		return -1;
+	}
+
+	return 0;
+}
+
+static int ioctl_get_state(int fd, struct pantilt_state *state)
+{
+	if (ioctl(fd, PANTILT_GET_STATE, state) < 0)
+	{
+		perror("PANTILT_GET_STATE failed");
+		return -1;
+	}
+
+	return 0;
 }
 
 // test 8: enable, move, home, check position is back at 0, disable
 static void test_ioctl_enable_home(int fd)
 {
-	struct pantilt_pos pos;
+	struct pantilt_state state;
 
-	if (ioctl(fd, PANTILT_ENABLE) < 0)
-	{
-		perror("PANTILT_ENABLE failed");
-	}
-	else
-	{
-		printf("enabled\n");
-	}
+	ioctl_enable(fd);
+	ioctl_set_pos(fd, 30, 60);
+	ioctl_home(fd);
 
-	pos.pan = 30;
-	pos.tilt = 60;
-	if (ioctl(fd, PANTILT_SET_POS, &pos) < 0)
+	if (ioctl_get_state(fd, &state) == 0)
 	{
-		perror("PANTILT_SET_POS failed");
+		printf("after home: pan = %d, tilt = %d\n", state.pan_cdeg, state.tilt_cdeg);
 	}
 
-	if (ioctl(fd, PANTILT_HOME) < 0)
-	{
-		perror("PANTILT_HOME failed");
-	}
-
-	if (ioctl(fd, PANTILT_GET_POS, &pos) < 0)
-	{
-		perror("PANTILT_GET_POS failed");
-	}
-	else
-	{
-		printf("after home: pan = %d, tilt = %d\n", pos.pan, pos.tilt);
-	}
-
-	if (ioctl(fd, PANTILT_DISABLE) < 0)
-	{
-		perror("PANTILT_DISABLE failed");
-	}
-	else
-	{
-		printf("disabled\n");
-	}
+	ioctl_disable(fd);
 }
 
 // test 9: the same kind of position calls, but through libpantilt
