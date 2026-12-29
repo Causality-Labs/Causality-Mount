@@ -4,7 +4,8 @@
  *
  * Angles are in centidegrees: 9000 is 90 degrees.
  *
- * Success means the command was sent, not that the mount has finished moving.
+ * Success means the command was sent, not that the mount has finished moving,
+ * except for pantilt_wait_position() and pantilt_move_and_wait().
  */
 
 #ifndef PANTILT_H
@@ -140,6 +141,39 @@ int pantilt_get_latest_state(pantilt_t *pt, pantilt_state_t *state);
  *         in time.
  */
 int pantilt_get_queued_state(pantilt_t *pt, pantilt_state_t *state, int timeout_ms);
+
+/**
+ * @brief Wait until the mount reaches a position. Does not move it.
+ *
+ * Reached means the commanded angle matches. The servos are not measured, so
+ * they may lag slightly.
+ *
+ * @note Out-of-range angles are never reached.
+ *
+ * @param pt         Handle from pantilt_open().
+ * @param pan        Pan angle in centidegrees.
+ * @param tilt       Tilt angle in centidegrees.
+ * @param timeout_ms Longest time to wait, or -1 to wait forever.
+ * @return 0 on success, or -1 with errno set. ETIMEDOUT means it was not
+ *         reached in time, EPERM means the mount is disabled, ENODATA means the
+ *         mount has not reported yet.
+ */
+int pantilt_wait_position(pantilt_t *pt, int32_t pan, int32_t tilt, int timeout_ms);
+
+/**
+ * @brief Move to a position and wait until the mount reaches it.
+ *
+ * Same as pantilt_set_position() then pantilt_wait_position().
+ *
+ * @note The mount keeps moving if the wait times out.
+ *
+ * @param pt         Handle from pantilt_open().
+ * @param pan        Pan angle in centidegrees.
+ * @param tilt       Tilt angle in centidegrees.
+ * @param timeout_ms Longest time to wait, or -1 to wait forever.
+ * @return 0 on success, or -1 with errno set as for pantilt_wait_position().
+ */
+int pantilt_move_and_wait(pantilt_t *pt, int32_t pan, int32_t tilt, int timeout_ms);
 
 #ifdef __cplusplus
 }
