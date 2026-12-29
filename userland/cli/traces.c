@@ -3,6 +3,7 @@
 
 #include "traces.h"
 
+// Must match the mount config in firmware/main.c
 #define PAN_MIN_CDEG 0
 #define PAN_MAX_CDEG 18000
 #define PAN_HOME_CDEG 9000

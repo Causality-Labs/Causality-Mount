@@ -11,6 +11,7 @@
 #include "pantilt_message.h"
 
 #define WAIT_POLL_US (20 * 1000)
+// The reported state can lag just after pantilt_enable()
 #define WAIT_ENABLE_GRACE_MS 100
 
 struct pantilt

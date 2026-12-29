@@ -24,8 +24,10 @@
 #define TILT_MIN 150.0
 #define TILT_MAX 180.0
 
+// Speed limits in degrees per second
 #define SPEED_MIN 1.0
 #define SPEED_MAX 75.0
+// The mount steps every 20 ms, so 1 centidegree per step is 50 per second
 #define SPEED_CDEG_PER_STEP 50
 
 #define TRACE_SECONDS_MIN 1.0
@@ -140,18 +142,22 @@ static int require_enabled(pantilt_t *pt)
 	return -1;
 }
 
+// Turn text like "100.5" into hundredths (10050). The name is used in errors.
+// Prints an error and returns -1 if it is not a number or is out of range
 static int parse_hundredths(const char *name, const char *text, double min, double max,
 		       int32_t *hundredths)
 {
 	char *end;
 	double value = strtod(text, &end);
 
+	// no number at the start, or extra text after it
 	if (end == text || *end != '\0')
 	{
 		fprintf(stderr, "pantilt-cli: %s '%s' is not a number\n", name, text);
 		return -1;
 	}
 
+	// written this way round so "nan" is rejected too
 	if (!(value >= min && value <= max))
 	{
 		fprintf(stderr, "pantilt-cli: %s %s is out of range (%.0f to %.0f)\n",
@@ -159,6 +165,7 @@ static int parse_hundredths(const char *name, const char *text, double min, doub
 		return -1;
 	}
 
+	// add 0.5 to round to nearest
 	*hundredths = (int32_t)(value * 100.0 + 0.5);
 	return 0;
 }
@@ -259,6 +266,7 @@ static int cmd_speed(int num_args, char **args)
 		return EXIT_USAGE;
 	}
 
+	// convert to centidegrees per step, rounded to nearest
 	pan = (pan + SPEED_CDEG_PER_STEP / 2) / SPEED_CDEG_PER_STEP;
 	tilt = (tilt + SPEED_CDEG_PER_STEP / 2) / SPEED_CDEG_PER_STEP;
 
@@ -368,6 +376,7 @@ static int cmd_move(int num_args, char **args)
 	return EXIT_OK;
 }
 
+// Repeat a trace until the time is up or Ctrl+C. Always finishes the current pass
 static int run_trace(int (*trace)(pantilt_t *pt), int32_t duration_ms)
 {
 	struct sigaction action = {0};
@@ -386,6 +395,7 @@ static int run_trace(int (*trace)(pantilt_t *pt), int32_t duration_ms)
 	}
 
 	action.sa_handler = handle_sigint;
+	// SA_RESETHAND makes a second Ctrl+C quit immediately
 	action.sa_flags = SA_RESTART | SA_RESETHAND;
 	sigemptyset(&action.sa_mask);
 	sigaction(SIGINT, &action, NULL);
@@ -430,6 +440,7 @@ static int cmd_trace(int num_args, char **args)
 			return EXIT_USAGE;
 		}
 
+		// hundredths of a second to milliseconds
 		duration_ms *= 10;
 	}
 
