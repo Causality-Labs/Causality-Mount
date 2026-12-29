@@ -7,7 +7,7 @@ Pan-tilt mount for the i.MX8M Plus (FRDM-IMX8MP): Cortex-M7 firmware, Linux kern
 | `firmware/` | Cortex-M7 firmware (MCUXpresso SDK, FreeRTOS) | west in Docker, see [firmware/README.md](firmware/README.md) |
 | `kernel/` | `pantilt-mount` Linux driver | `make driver` |
 | `userland/lib/` | `libpantilt`, the C library applications use | `make lib` |
-| `userland/cli/` | `pantilt`, command line tool to control the mount | `make cli` |
+| `userland/cli/` | `pantilt-cli`, command line tool to control the mount | `make cli` |
 | `include/` | Headers shared between components | - |
 | `tools/` | Python tests that talk to the firmware over RPMsg | `python3 tools/run_tests.py` on the target |
 | `docker/` | Firmware build environment | `./docker/dev.sh` |

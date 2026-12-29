@@ -3,16 +3,28 @@
 #include <poll.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "pantilt-mount-ioctl.h"
 #include "pantilt.h"
 #include "pantilt_message.h"
 
+#define WAIT_POLL_US (20 * 1000)
+#define WAIT_ENABLE_GRACE_MS 100
+
 struct pantilt
 {
 	int fd;
 };
+
+static int64_t now_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 
 pantilt_t *pantilt_open(const char *path)
 {
@@ -207,4 +219,50 @@ int pantilt_get_queued_state(pantilt_t *pt, pantilt_state_t *state, int timeout_
 	state->sequence = tel.header.sequence;
 	state->enabled = (tel.status & PT_STATUS_ENABLED) != 0;
 	return 0;
+}
+
+int pantilt_wait_position(pantilt_t *pt, int32_t pan, int32_t tilt, int timeout_ms)
+{
+	pantilt_state_t state;
+	int64_t start = now_ms();
+	int64_t elapsed;
+
+	while (1)
+	{
+		if (pantilt_get_latest_state(pt, &state) < 0)
+		{
+			return -1;
+		}
+
+		if (state.enabled && state.pan_cdeg == pan && state.tilt_cdeg == tilt)
+		{
+			return 0;
+		}
+
+		elapsed = now_ms() - start;
+
+		if (!state.enabled && elapsed >= WAIT_ENABLE_GRACE_MS)
+		{
+			errno = EPERM;
+			return -1;
+		}
+
+		if (timeout_ms >= 0 && elapsed >= timeout_ms)
+		{
+			errno = ETIMEDOUT;
+			return -1;
+		}
+
+		usleep(WAIT_POLL_US);
+	}
+}
+
+int pantilt_move_and_wait(pantilt_t *pt, int32_t pan, int32_t tilt, int timeout_ms)
+{
+	if (pantilt_set_position(pt, pan, tilt) < 0)
+	{
+		return -1;
+	}
+
+	return pantilt_wait_position(pt, pan, tilt, timeout_ms);
 }

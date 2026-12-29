@@ -16,7 +16,7 @@ Module.symvers
 modules.order
 
 # Userland command line tool
-/userland/cli/pantilt
+/userland/cli/pantilt-cli
 
 # Python
 __pycache__/
