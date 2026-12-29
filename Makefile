@@ -3,7 +3,7 @@
 #
 #   make driver KERNEL_SRC=/path/to/kernel/build ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
 
-all: lib test
+all: lib cli
 
 driver:
 	$(MAKE) -C kernel
@@ -11,12 +11,12 @@ driver:
 lib:
 	$(MAKE) -C userland/lib
 
-test: lib
-	$(MAKE) -C userland/test
+cli: lib
+	$(MAKE) -C userland/cli
 
 clean:
 	$(MAKE) -C kernel clean
 	$(MAKE) -C userland/lib clean
-	$(MAKE) -C userland/test clean
+	$(MAKE) -C userland/cli clean
 
-.PHONY: all driver lib test clean
+.PHONY: all driver lib cli clean

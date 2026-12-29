@@ -15,8 +15,8 @@ build/
 Module.symvers
 modules.order
 
-# Userland test program
-pantilt-test
+# Userland command line tool
+/userland/cli/pantilt
 
 # Python
 __pycache__/

@@ -1,4 +1,4 @@
-# Makefile for the pan-tilt driver test program.
+# Makefile for the pantilt command line tool.
 # Cross-compiles for the target with the Ubuntu aarch64 toolchain:
 #   sudo apt install gcc-aarch64-linux-gnu
 #
@@ -8,7 +8,7 @@
 CROSS_COMPILE ?= aarch64-linux-gnu-
 CC := $(CROSS_COMPILE)gcc
 
-TARGET := pantilt-test
+TARGET := pantilt
 CFLAGS += -Wall -Wextra -O2
 CPPFLAGS += -I../../include -I../lib
 LDFLAGS += -static
