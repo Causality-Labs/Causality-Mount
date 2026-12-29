@@ -1,4 +1,4 @@
-# pantilt-mount
+# Causality-Mount
 
 Pan-tilt mount for the i.MX8M Plus (FRDM-IMX8MP): Cortex-M7 firmware, Linux kernel driver, and userspace library.
 
