@@ -32,3 +32,11 @@ make driver KERNEL_SRC=/path/to/kernel/build ARCH=arm64 CROSS_COMPILE=aarch64-li
 
 Without `KERNEL_SRC`, the driver is built for the machine you are on.
 `make cli` only builds `pantilt-cli`; copy it to the target and run it there with the driver loaded.
+
+## Licence
+
+This project is under the [MIT License](LICENSE), except for files that carry their own licence notice:
+
+- `kernel/pantilt-mount.c` is GPL-2.0-only.
+- `firmware/main.c` and the NXP board, startup and linker files in `firmware/` are BSD-3-Clause.
+- The FreeRTOS config headers in `firmware/` are MIT, copyright Amazon.
