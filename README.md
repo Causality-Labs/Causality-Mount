@@ -1,6 +1,6 @@
 # Causality-Mount
 
-Pan-tilt mount for the i.MX8M Plus (FRDM-IMX8MP): Cortex-M7 firmware, Linux kernel driver, and userspace library.
+Pan-tilt mount for the i.MX8M Plus (FRDM-IMX8MP): Cortex-M7 firmware, Linux kernel driver, userspace library and command line tool.
 
 | Folder | Contents | Build |
 |---|---|---|
@@ -17,7 +17,7 @@ Pan-tilt mount for the i.MX8M Plus (FRDM-IMX8MP): Cortex-M7 firmware, Linux kern
 - `include/pantilt_message.h`: RPMsg messages between the M7 and Linux. `tools/pt_protocol.py` mirrors it, so change both together.
 - `include/pantilt-mount-ioctl.h`: ioctls between the driver and userspace. Applications should use `libpantilt` instead of including this.
 
-The driver does not talk to the M7 yet. It only stores the position it is given.
+The driver sends commands to the M7 over RPMsg and passes its telemetry back to userspace.
 
 ## Building the driver and userland
 
@@ -31,4 +31,4 @@ make driver KERNEL_SRC=/path/to/kernel/build ARCH=arm64 CROSS_COMPILE=aarch64-li
 ```
 
 Without `KERNEL_SRC`, the driver is built for the machine you are on.
-`make cli` only builds `pantilt`; copy it to the target and run it there with the driver loaded.
+`make cli` only builds `pantilt-cli`; copy it to the target and run it there with the driver loaded.
