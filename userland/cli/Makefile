@@ -9,7 +9,7 @@ CROSS_COMPILE ?= aarch64-linux-gnu-
 CC := $(CROSS_COMPILE)gcc
 
 TARGET := pantilt-cli
-SRCS := main.c traces.c
+SRCS := main.c interactive.c traces.c
 CFLAGS += -Wall -Wextra -O2
 CPPFLAGS += -I../../include -I../lib
 LDFLAGS += -static
@@ -18,7 +18,7 @@ LIB := ../lib/libpantilt.a
 
 all: $(TARGET)
 
-$(TARGET): $(SRCS) traces.h ../lib/pantilt.h $(LIB)
+$(TARGET): $(SRCS) interactive.h mount_limits.h traces.h ../lib/pantilt.h $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $(SRCS) $(LIB)
 
 # Always ask the library's Makefile whether it is up to date
