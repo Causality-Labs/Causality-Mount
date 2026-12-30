@@ -8,25 +8,30 @@
 #include "interactive.h"
 #include "mount_limits.h"
 
+// How long to wait for a key before refreshing the position
 #define KEY_WAIT_MS 100
+// How long to wait for the rest of an arrow key after ESC
 #define ESC_WAIT_MS 50
 
 #define STEP_DEFAULT_CDEG 100
 #define STEP_CHANGE_CDEG 50
 #define STEP_MIN_CDEG 50
 #define STEP_MAX_CDEG 500
+// Furthest the target can get ahead of the mount, so it stops soon after a key
+// is released
 #define MAX_LEAD_CDEG 500
 
 enum
 {
 	KEY_ERROR = -1,
 	KEY_NONE = 0,
-	KEY_UP = 256,
+	KEY_UP = 256, // above any single byte, so it cannot match a normal key
 	KEY_DOWN,
 	KEY_RIGHT,
 	KEY_LEFT,
 };
 
+// Where the keys are steering the mount, in centidegrees
 typedef struct
 {
 	int32_t pan;
@@ -37,6 +42,7 @@ typedef struct
 static struct termios saved_settings;
 static volatile sig_atomic_t stop_requested;
 
+// Send keys straight away, without waiting for Enter or printing them
 static int enable_raw_mode(void)
 {
 	struct termios raw;
@@ -57,6 +63,7 @@ static void restore_terminal(void)
 	tcsetattr(STDIN_FILENO, TCSANOW, &saved_settings);
 }
 
+// Returns KEY_NONE if nothing arrives in time or a signal interrupts
 static int read_byte(int timeout_ms)
 {
 	struct pollfd pfd = {.fd = STDIN_FILENO, .events = POLLIN};
@@ -76,6 +83,7 @@ static int read_byte(int timeout_ms)
 	return byte;
 }
 
+// Arrow keys arrive as three bytes: ESC [ and a letter from A to D
 static int read_key(void)
 {
 	int key = read_byte(KEY_WAIT_MS);
@@ -224,6 +232,7 @@ static int show_position(pantilt_t *pt, const jog_t *jog)
 		return -1;
 	}
 
+	// \r goes back to the start of the line, so it overwrites itself
 	printf("\rpan %6.2f  tilt %6.2f  step %.1f ", state.pan_cdeg / 100.0,
 	       state.tilt_cdeg / 100.0, jog->step / 100.0);
 	fflush(stdout);
@@ -277,6 +286,7 @@ int run_interactive(pantilt_t *pt)
 		}
 	}
 
+	// the caller prints errno, so do not let the cleanup change it
 	saved_errno = errno;
 	restore_terminal();
 	printf("\n");
