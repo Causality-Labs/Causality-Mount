@@ -7,6 +7,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "interactive.h"
 #include "pantilt.h"
 #include "traces.h"
 
@@ -67,6 +68,7 @@ static void print_usage(FILE *out)
 	fprintf(out, "  move <pan> <tilt>  go to an angle in degrees\n");
 	fprintf(out, "                     pan %.0f to %.0f, tilt %.0f to %.0f\n",
 		PAN_MIN, PAN_MAX, TILT_MIN, TILT_MAX);
+	fprintf(out, "  interactive        move with the keyboard\n");
 	fprintf(out, "  trace <name> [seconds]\n");
 	fprintf(out, "                     repeat a preset movement for a time, or until\n");
 	fprintf(out, "                     Ctrl+C if no time is given\n");
@@ -456,6 +458,40 @@ static int cmd_trace(int num_args, char **args)
 	return EXIT_USAGE;
 }
 
+static int cmd_interactive(void)
+{
+	pantilt_t *pt;
+
+	if (!isatty(STDIN_FILENO))
+	{
+		fprintf(stderr, "pantilt-cli: interactive needs a terminal\n");
+		return EXIT_USAGE;
+	}
+
+	pt = open_mount();
+
+	if (pt == NULL)
+	{
+		return EXIT_MOUNT;
+	}
+
+	if (require_enabled(pt) < 0)
+	{
+		pantilt_close(pt);
+		return EXIT_MOUNT;
+	}
+
+	if (run_interactive(pt) < 0)
+	{
+		print_move_error();
+		pantilt_close(pt);
+		return EXIT_MOUNT;
+	}
+
+	pantilt_close(pt);
+	return EXIT_OK;
+}
+
 int main(int argc, char *argv[])
 {
 	const char *command;
@@ -502,6 +538,10 @@ int main(int argc, char *argv[])
 	else if (strcmp(command, "move") == 0)
 	{
 		return cmd_move(num_args, args);
+	}
+	else if (strcmp(command, "interactive") == 0)
+	{
+		return cmd_interactive();
 	}
 	else if (strcmp(command, "trace") == 0)
 	{

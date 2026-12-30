@@ -1,15 +1,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "mount_limits.h"
 #include "traces.h"
-
-// Must match the mount config in firmware/main.c
-#define PAN_MIN_CDEG 0
-#define PAN_MAX_CDEG 18000
-#define PAN_HOME_CDEG 9000
-#define TILT_MIN_CDEG 15000
-#define TILT_MAX_CDEG 18000
-#define TILT_HOME_CDEG 16500
 
 #define NOD_TILT_LOW_CDEG 15500
 #define NOD_TILT_HIGH_CDEG 17500
