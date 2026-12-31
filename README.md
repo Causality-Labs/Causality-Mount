@@ -27,7 +27,18 @@ Causality Mount is the software stack for a servo-based pan/tilt mount, built fo
 
 ## Demo
 
-<!-- TODO: video of the mount running some traces (replace this line with the video link) -->
+<table align="center">
+  <tr>
+    <td align="center"><img src="nodDemo.gif" width="250" alt="The mount tilting up and down"></td>
+    <td align="center"><img src="sweepDemo.gif" width="250" alt="The mount panning from side to side"></td>
+    <td align="center"><img src="interactiveDemo.gif" width="250" alt="The mount being steered with the keyboard"></td>
+  </tr>
+  <tr>
+    <td align="center"><code>trace nod</code></td>
+    <td align="center"><code>trace sweep</code></td>
+    <td align="center"><code>interactive</code></td>
+  </tr>
+</table>
 
 `pantilt-cli` controls the mount from a terminal on the board:
 
@@ -36,7 +47,7 @@ Causality Mount is the software stack for a servo-based pan/tilt mount, built fo
 ./pantilt-cli speed 40 40       # pan and tilt speed, in degrees per second
 ./pantilt-cli move 45 170       # go to pan 45°, tilt 170°, and wait until it arrives
 ./pantilt-cli trace nod 5       # nod for 5 seconds
-./pantilt-cli trace sweep       # sweep the whole area until Ctrl+C
+./pantilt-cli trace sweep       # pan from side to side until Ctrl+C
 ./pantilt-cli interactive       # steer with the arrow keys or WASD
 ./pantilt-cli status            # show whether it is enabled, and its position
 ```
