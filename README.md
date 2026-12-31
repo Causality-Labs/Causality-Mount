@@ -3,7 +3,7 @@
 Causality Mount is the software stack for a servo-based pan/tilt mount, built for NXP's i.MX8MP SoC. I wanted to learn about asymmetric multiprocessing and RPMsg, so I decided to drive the mount through firmware written for the i.MX8MP's real-time core for more precise control. For the SoC's application cores to communicate with the real-time core, I wrote an RPMsg-based kernel module, allowing seamless communication between the two.
 
 <p align="center">
-  <img src="mountDemo.gif" width="480" alt="The pan-tilt mount shaking from side to side">
+  <img src="mountDemo.gif" width="240" alt="The pan-tilt mount shaking from side to side">
 </p>
 
 ## What this repo contains:
