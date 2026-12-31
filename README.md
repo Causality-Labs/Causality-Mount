@@ -3,7 +3,7 @@
 Causality Mount is the software stack for a servo-based pan/tilt mount, built for NXP's i.MX8MP SoC. I wanted to learn about asymmetric multiprocessing and RPMsg, so I decided to drive the mount through firmware written for the i.MX8MP's real-time core for more precise control. For the SoC's application cores to communicate with the real-time core, I wrote an RPMsg-based kernel module, allowing seamless communication between the two.
 
 <p align="center">
-  <img src="mountDemo.gif" width="240" alt="The pan-tilt mount shaking from side to side">
+  <img src="media/mountDemo.gif" width="240" alt="The pan-tilt mount shaking from side to side">
 </p>
 
 ## What this repo contains:
@@ -16,7 +16,7 @@ Causality Mount is the software stack for a servo-based pan/tilt mount, built fo
 ## How it works
 
 <p align="center">
-  <img src="mountDiagram.png" width="600" alt="Diagram of the software running on Linux and the real-time core, and how they connect to the mount">
+  <img src="media/mountDiagram.png" width="600" alt="Diagram of the software running on Linux and the real-time core, and how they connect to the mount">
 </p>
 
 ## Design decisions
@@ -29,9 +29,9 @@ Causality Mount is the software stack for a servo-based pan/tilt mount, built fo
 
 <table align="center">
   <tr>
-    <td align="center"><img src="nodDemo.gif" width="250" alt="The mount tilting up and down"></td>
-    <td align="center"><img src="sweepDemo.gif" width="250" alt="The mount panning from side to side"></td>
-    <td align="center"><img src="interactiveDemo.gif" width="250" alt="The mount being steered with the keyboard"></td>
+    <td align="center"><img src="media/nodDemo.gif" width="250" alt="The mount tilting up and down"></td>
+    <td align="center"><img src="media/sweepDemo.gif" width="250" alt="The mount panning from side to side"></td>
+    <td align="center"><img src="media/interactiveDemo.gif" width="250" alt="The mount being steered with the keyboard"></td>
   </tr>
   <tr>
     <td align="center"><code>trace nod</code></td>
