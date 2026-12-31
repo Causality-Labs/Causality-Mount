@@ -13,18 +13,9 @@ Causality Mount is the software stack for a servo-based pan/tilt mount, built fo
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph linux["Linux (Cortex-A53)"]
-        cli["pantilt-cli"] --> lib["libpantilt"]
-        lib -->|"ioctl, read, poll"| drv["pantilt-mount driver"]
-    end
-    subgraph m7["FreeRTOS (Cortex-M7)"]
-        fw["Mount firmware"] -->|"PWM"| servos["Pan and tilt servos"]
-    end
-    drv -->|"commands over RPMsg"| fw
-    fw -->|"state, 50 times a second"| drv
-```
+<p align="center">
+  <img src="mountDiagram.png" width="600" alt="Diagram of the software running on Linux and the real-time core, and how they connect to the mount">
+</p>
 
 ## Design decisions
 
